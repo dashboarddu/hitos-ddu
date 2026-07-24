@@ -1623,7 +1623,7 @@ header { gap: 8px; }
 
           <div class="rep-label">Especial</div>
           <div class="hb-links">
-            <span class="hb-link" onclick="generarReporte('programa','Parques Urbanos')">🌳 Parques Urbanos <span class="tk">→</span></span>
+            <span class="hb-link" onclick="generarReporte('especial','Parques Urbanos')">🌳 Parques Urbanos <span class="tk">→</span></span>
             <span class="hb-link" onclick="generarReporte('especial','Reconstrucción')">🏚️ Reconstrucción <span class="tk">→</span></span>
           </div>
         </div>
@@ -1797,6 +1797,14 @@ const LINEA_INDICE = (() => {
 function categoriaLinea(linea) {
   return LINEA_INDICE[(linea || '').trim().toUpperCase()] || null;
 }
+
+// Informes especiales: no son programas, son categorías de línea de inversión de la
+// Minuta. Se declaran aquí para que el alcance del informe y el desglose por línea de
+// la pestaña Cartera 2026 salgan del mismo lugar.
+const REPORTE_LINEA = {
+  'Parques Urbanos': 'Construcción y Conservación de Parques',
+  'Reconstrucción': 'Reconstrucción de Obras Urbanas'
+};
 
 const UF_31_DIC_2025 = 39727.96;
 const COEF_EMPLEO_DEFAULT = 0.0015;
@@ -2333,24 +2341,18 @@ function generarReporte(tipo, valor) {
     titulo = `Reporte de Obras Urbanas — Región de ${valor}`;
     subtitulo = `Cartera de proyectos con código BIP en la región de ${valor}`;
   } else if (tipo === 'programa') {
-    if (valor === 'Parques Urbanos') {
-      // Los proyectos con BIP de la línea "Parques Urbanos" a veces quedan clasificados
-      // bajo el programa "Obras Urbanas" (por línea de inversión de origen). Se incluyen
-      // aquí por coincidencia de nombre, además de los que ya están en programa='Parques Urbanos'.
-      rows = rows.filter(o => o.programa === valor || /parque/i.test(o.nombre||''));
-    } else {
-      rows = rows.filter(o => o.programa === valor);
-    }
+    rows = rows.filter(o => o.programa === valor);
     titulo = `Reporte de Obras Urbanas — ${valor}`;
     subtitulo = `Cartera de proyectos con código BIP del programa ${valor}`;
-  } else if (tipo === 'especial' && valor === 'Reconstrucción') {
-    const RECONSTRUCCION_KW = ['incendio', 'riesgo de desastre', 'reconstruccion', 'plan costanera', 'plan valparaiso'];
-    rows = rows.filter(o => {
-      const linea = _normSimple(o.linea || '');
-      return RECONSTRUCCION_KW.some(k => linea.includes(k));
-    });
-    titulo = 'Reporte de Reconstrucción — Obras Urbanas';
-    subtitulo = 'Proyectos con código BIP de las líneas de reconstrucción: incendios, riesgo de desastres y planes de reconstrucción';
+  } else if (tipo === 'especial') {
+    // Los informes especiales se arman por LÍNEA DE INVERSIÓN, no por el nombre del
+    // proyecto ni por palabras clave: es lo único que cuadra con la Minuta. "Parques
+    // Urbanos" y "Reconstrucción" no son programas —no existen en "Programa de origen"—
+    // sino categorías de línea dentro de Obras Urbanas.
+    const cat = REPORTE_LINEA[valor];
+    rows = rows.filter(o => categoriaLinea(o.linea) === cat);
+    titulo = `Reporte de ${valor} — Obras Urbanas`;
+    subtitulo = `Obras con código BIP de la línea de inversión "${cat}"`;
   }
 
   const enEjecucion = rows.filter(o => cartera2026Estado(o) === 'ejecucion');
@@ -2381,7 +2383,7 @@ function generarReporte(tipo, valor) {
     desgloseTitulo = 'Obras en ejecución por región';
     desgloseFilas = agrupar('region');
   } else if (tipo === 'especial') {
-    desgloseTitulo = 'Obras en ejecución por línea de reconstrucción';
+    desgloseTitulo = 'Obras en ejecución por glosa de origen';
     desgloseFilas = agrupar('linea');
   } else {
     desgloseTitulo = 'Obras en ejecución por programa';
@@ -2415,7 +2417,7 @@ function generarReporte(tipo, valor) {
     }
   }
   let seccionConservacion = '';
-  if (tipo === 'programa' && valor === 'Parques Urbanos') {
+  if (tipo === 'especial' && valor === 'Parques Urbanos') {
     const lista = PARQUES_CONSERVACION;
     seccionConservacion = `
     <div class="section-title">Parques Urbanos en Conservación (sin código BIP)</div>
@@ -2425,7 +2427,11 @@ function generarReporte(tipo, valor) {
       ${lista.map(p=>`<tr><td>${p.region||'—'}</td><td>${p.comuna||'—'}</td><td>${p.nombre||'—'}</td><td>${p.sup_m2!=null?p.sup_m2.toLocaleString('es-CL'):'—'}</td><td>${p.estado||'—'}</td><td>${p.pob_benef!=null?p.pob_benef.toLocaleString('es-CL'):'—'}</td></tr>`).join('') || '<tr><td colspan="6" style="text-align:center;color:#999">Sin datos para este alcance</td></tr>'}
     </table>`;
   }
-  const narrativa = `La cartera ${tipo==='nacional'?'nacional':(tipo==='region'?'de la región de '+valor:'del programa '+valor)} de obras urbanas con código BIP contempla <b>${obrasEjec} obras en ejecución</b>, por un monto de <b>M$ ${fmt(montoEjec)}</b>, además de <b>${obrasIni} obras por iniciar</b> durante 2026, por M$ ${fmt(montoIni)}. En conjunto, esta inversión permitiría generar del orden de <b>${fmt(empleoTotal)} empleos</b> directos e indirectos durante el año. ${destacadas[0] ? `La obra de mayor inversión en ejecución es <b>${destacadas[0].nombre}</b> (${destacadas[0].comuna||'—'}), por M$ ${fmt(destacadas[0].monto||0)}.` : ''}`;
+  const alcance = tipo==='nacional' ? 'nacional de obras urbanas'
+    : tipo==='region' ? 'de obras urbanas de la región de '+valor
+    : tipo==='programa' ? 'del programa '+valor
+    : 'de la línea de inversión '+valor;
+  const narrativa = `La cartera ${alcance} con código BIP contempla <b>${obrasEjec} obras en ejecución</b>, por un monto de <b>M$ ${fmt(montoEjec)}</b>, además de <b>${obrasIni} obras por iniciar</b> durante 2026, por M$ ${fmt(montoIni)}. En conjunto, esta inversión permitiría generar del orden de <b>${fmt(empleoTotal)} empleos</b> directos e indirectos durante el año. ${destacadas[0] ? `La obra de mayor inversión en ejecución es <b>${destacadas[0].nombre}</b> (${destacadas[0].comuna||'—'}), por M$ ${fmt(destacadas[0].monto||0)}.` : ''}`;
 
   const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">
   <style>
