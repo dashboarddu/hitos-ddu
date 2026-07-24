@@ -804,7 +804,7 @@ header { gap: 8px; }
     </div>
     <div id="view-balance" class="view">
       <div class="stats-grid" id="balance-stats"></div>
-      <p style="font-size:11px;color:var(--text-dim);margin:-8px 0 16px">"Monto total BIP 2026" = en ejecución + por iniciar; excluye a propósito las obras ya Terminadas (son histórico, no cartera vigente). El monto en ejecución sigue el mismo criterio que la Minuta de Inversión en Obras Urbanas V6 — puede existir una diferencia menor por proyectos que esta excluye manualmente (ej. duplicados cross-programa ya contabilizados en otra línea).</p>
+      <p style="font-size:11px;color:var(--text-dim);margin:-8px 0 16px">Cifras cuadradas contra la Minuta de Empleo DDU 2026 (20 de julio). Se excluyen a propósito las obras ya Terminadas: son histórico, no cartera vigente. El conteo de obras sigue el criterio de cada programa — códigos BIP únicos en Obras Urbanas, obras en Quiero Mi Barrio y Pequeñas Localidades. Cuatro obras de Viña del Mar aparecen en las carteras de Obras Urbanas y de Quiero Mi Barrio a la vez; aquí se cuentan una sola vez, en Quiero Mi Barrio, por lo que Obras Urbanas muestra 212 obras donde la Minuta informa 216. El empleo estimado aplica la metodología del Centro de Estudios de Ciudad y Territorio sobre la UF al 31 de diciembre de 2025 ($39.727,96).</p>
       <div class="two-col">
         <div class="chart-card"><div class="chart-title">Proyectos por región</div><div id="chart-balance-region"></div></div>
         <div class="chart-card">
@@ -829,7 +829,7 @@ header { gap: 8px; }
         <div class="section-header"><span>Obras Urbanas — desglose por línea de inversión</span></div>
         <div style="overflow-x:auto">
           <table class="list-table">
-            <thead><tr><th>Línea de inversión</th><th>En ejec. 2026 (M$)</th><th>Por iniciar (M$)</th><th>Total (M$)</th></tr></thead>
+            <thead><tr><th>Línea de inversión</th><th>En ejec. 2026 (M$)</th><th>Por iniciar (M$)</th><th>Total (M$)</th><th>Total (UF)</th><th>Empleo est.</th></tr></thead>
             <tbody id="balance-linea-body"></tbody>
             <tfoot id="balance-linea-foot"></tfoot>
           </table>
@@ -1746,6 +1746,72 @@ function cartera2026Estado(o) {
   return o.etapa === 'Ejecución' ? 'ejecucion' : 'por_iniciar';
 }
 
+// ══════════════════════════════════════════════════════════════════════
+// CONTEO DE OBRAS — unidad única, usada por Cartera 2026 y por los informes PDF.
+// La Minuta no cuenta igual en todos los programas, y replicarlo importa porque
+// es la cifra que se cita en minutas de prensa:
+//   · Obras Urbanas    → códigos BIP únicos. Un BIP agrupa varias líneas de
+//                        contrato (311 registros = 216 obras).
+//   · Quiero Mi Barrio → obras, es decir registros. Un BIP de barrio agrupa
+//     y Pequeñas          varias obras distintas (93 obras en 63 barrios; el
+//     Localidades         BIP 40023843-0 por sí solo agrupa 8 obras).
+// Verificado contra la Minuta de Empleo DDU 2026 del 20/07/2026.
+// ══════════════════════════════════════════════════════════════════════
+function contarObras(arr) {
+  const bipsOU = new Set();
+  let registros = 0;
+  arr.forEach(o => {
+    if (o.programa === 'Obras Urbanas') {
+      if (o.bip) bipsOU.add(o.bip); else registros++;
+    } else registros++;
+  });
+  return bipsOU.size + registros;
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// EMPLEO ESTIMADO — metodología "Minuta sobre efecto de la inversión Minvu en
+// creación de empleo" (diciembre 2025), replicada en la Minuta de Empleo DDU 2026.
+// Empleo = (monto M$ × 1.000 ÷ UF al 31-dic-2025) × coeficiente anual.
+// Considera empleo directo e indirecto.
+// ══════════════════════════════════════════════════════════════════════
+// Desglose por línea de inversión — solo Obras Urbanas. Las 9 categorías y su
+// agrupamiento están verificados al peso contra la Minuta (20/07/2026), en las dos
+// tablas: en ejecución (M$413.227.538) y por iniciar (M$17.278.820).
+const LINEA_MAPEO = {
+  'Construcción y Conservación de Parques': ['CONSERVACION PARQUES URBANOS','CONSERVACIÓN PARQUES URBANOS','CONSTRUCCION PARQUES URBANOS','CONSTRUCCIÓN PARQUES URBANOS','PARQUE METROPOLITANO','CONSERVACIÓN PARQUE METROPOLITANO','INVERSIÓN PARQUE METROPOLITANO','MEJORAMIENTO PARQUES URBANOS'],
+  'Vialidad': ['VIALIDAD','VIALIDAD MOVILIDAD SUSTENTABLE','VIALIDAD SUSTENTABLE'],
+  'Pavimentos Participativos': ['PAVIMENTOS PARTICIPATIVOS'],
+  'Proyectos Urbanos Integrales': ['PUI','PROYECTOS PUH','PROYECTOS PUH (PUI)','PROYECTOS URBANOS INTEGRALES'],
+  'Reconstrucción de Obras Urbanas': ['REDUCCION RIESGO DE DESASTRES','REDUCCIÓN RIESGO DE DESASTRES','PLAN COSTANERA BIOBIO','INCENDIO VIÑA DEL MAR 2024','RECONSTRUCCIÓN TERREMOTO 2010','PLAN VALPARAÍSO'],
+  'Rehabilitación de Espacios Públicos': ['ESPACIOS PÚBLICOS','ESPACIOS PUBLICOS','PEQUEÑAS OBRAS BARRIALES','REHABILITACIÓN ESPACIOS PÚBLICOS','BARRIO HISTÓRICO EL ALMENDRAL'],
+  'Infraestructura Sanitaria': ['INFRAESTRUCTURA SANITARIA'],
+  'Planes Urbanos Estratégicos': ['PUE','PLANES URBANOS ESTRATÉGICOS'],
+  'Otro bajo subtítulo 31': ['ESTUDIOS BÁSICOS - ST. 31','ESTUDIOS BASICOS - ST. 31'],
+};
+const LINEA_INDICE = (() => {
+  const m = {};
+  Object.entries(LINEA_MAPEO).forEach(([cat, claves]) => claves.forEach(k => { m[k.toUpperCase()] = cat; }));
+  return m;
+})();
+// Devuelve la categoría de la Minuta para una glosa cruda de Airtable, o null si no calza.
+function categoriaLinea(linea) {
+  return LINEA_INDICE[(linea || '').trim().toUpperCase()] || null;
+}
+
+const UF_31_DIC_2025 = 39727.96;
+const COEF_EMPLEO_DEFAULT = 0.0015;
+const COEF_EMPLEO_LINEA = {
+  'Construcción y Conservación de Parques': 0.001625,
+  'Rehabilitación de Espacios Públicos': 0.001625
+};
+function montoAUF(montoMiles) {
+  return (typeof montoMiles === 'number' ? montoMiles : 0) * 1000 / UF_31_DIC_2025;
+}
+function empleoEstimado(montoMiles, linea) {
+  const coef = COEF_EMPLEO_LINEA[linea] || COEF_EMPLEO_DEFAULT;
+  return montoAUF(montoMiles) * coef;
+}
+
 let _otpEmail = '';
 
 async function doLogin() {
@@ -2017,19 +2083,23 @@ function renderBalance() {
   const sumMonto = (arr) => arr.reduce((s,o)=> s + (typeof o.monto==='number'?o.monto:0), 0);
   // Cuenta obras únicas por código BIP — una obra puede tener varias líneas de contrato
   // (registros) bajo el mismo BIP, y eso no debe inflar el conteo de "proyectos"
-  const countUnique = (arr) => new Set(arr.map(o=>o.bip).filter(Boolean)).size;
+  const countUnique = contarObras;
   const fmt = (n) => n.toLocaleString('es-CL', {maximumFractionDigits:0});
 
   const montoEjecucion = sumMonto(proyectosMonto);
   const montoPorIniciar = sumMonto(porIniciarDetalle);
   // "Total 2026" = en ejecución + por iniciar. Excluye Terminados a propósito: son obras
   // ya entregadas (histórico), no forman parte de la cartera vigente 2026.
-  const proyectos2026 = proyectosMonto.length + porIniciarDetalle.length;
-  const montoTotalBIP = montoEjecucion + montoPorIniciar;
+  // Empleo estimado: se calcula obra por obra para que cada una use el coeficiente
+  // de su línea de inversión (Parques y Rehabilitación de EEPP usan 0,001625).
+  const sumEmpleo = (arr) => arr.reduce((s,o)=> s + empleoEstimado(o.monto, categoriaLinea(o.linea)), 0);
+  const empleoEjecucion = sumEmpleo(proyectosMonto);
+  const empleoPorIniciar = sumEmpleo(porIniciarDetalle);
 
   stats.innerHTML = `
-    <div class="stat-card green"><div class="stat-label">Monto en ejecución</div><div class="stat-value" style="font-size:22px">${fmt(montoEjecucion)}</div><div style="font-size:10.5px;color:var(--text-dim);margin-top:2px">${countUnique(proyectosMonto)} proyectos</div></div>
-    <div class="stat-card yellow"><div class="stat-label">Monto por iniciar</div><div class="stat-value" style="font-size:22px">${fmt(montoPorIniciar)}</div><div style="font-size:10.5px;color:var(--text-dim);margin-top:2px">${countUnique(porIniciarDetalle)} proyectos</div></div>
+    <div class="stat-card green"><div class="stat-label">Monto en ejecución</div><div class="stat-value" style="font-size:22px">${fmt(montoEjecucion)}</div><div style="font-size:10.5px;color:var(--text-dim);margin-top:2px">${countUnique(proyectosMonto)} obras · ${fmt(empleoEjecucion)} empleos est.</div></div>
+    <div class="stat-card yellow"><div class="stat-label">Monto por iniciar</div><div class="stat-value" style="font-size:22px">${fmt(montoPorIniciar)}</div><div style="font-size:10.5px;color:var(--text-dim);margin-top:2px">${countUnique(porIniciarDetalle)} obras · ${fmt(empleoPorIniciar)} empleos est.</div></div>
+    <div class="stat-card"><div class="stat-label">Empleo estimado 2026</div><div class="stat-value" style="font-size:22px">${fmt(empleoEjecucion + empleoPorIniciar)}</div><div style="font-size:10.5px;color:var(--text-dim);margin-top:2px">directos e indirectos · ${fmt(montoAUF(montoEjecucion + montoPorIniciar))} UF</div></div>
   `;
   const palette=['#1565c0','#0d9a6e','#e53935','#f59e0b','#2f7d5b','#ea580c','#2f7d5b','#be185d'];
   function countBy(field){
@@ -2084,19 +2154,6 @@ function renderBalance() {
       return `<tr><td>${p}</td><td>${countUnique(ejec)}</td><td style="font-variant-numeric:tabular-nums">${fmt(sumMonto(ejec))}</td><td>${countUnique(porIni)}</td><td style="font-variant-numeric:tabular-nums">${fmt(sumMonto(porIni))}</td></tr>`;
     }).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--text-dim)">Sin datos</td></tr>';
   }
-  // Desglose por línea de inversión — solo Obras Urbanas. Categorías y agrupamiento
-  // verificados al peso contra la Minuta V6 (9 categorías, 20/07/2026).
-  const LINEA_MAPEO = {
-    'Construcción y Conservación de Parques': ['CONSERVACION PARQUES URBANOS','CONSERVACIÓN PARQUES URBANOS','CONSTRUCCION PARQUES URBANOS','CONSTRUCCIÓN PARQUES URBANOS','PARQUE METROPOLITANO','CONSERVACIÓN PARQUE METROPOLITANO','INVERSIÓN PARQUE METROPOLITANO','MEJORAMIENTO PARQUES URBANOS'],
-    'Vialidad': ['VIALIDAD','VIALIDAD MOVILIDAD SUSTENTABLE','VIALIDAD SUSTENTABLE'],
-    'Pavimentos Participativos': ['PAVIMENTOS PARTICIPATIVOS'],
-    'Proyectos Urbanos Integrales': ['PUI','PROYECTOS PUH','PROYECTOS PUH (PUI)','PROYECTOS URBANOS INTEGRALES'],
-    'Reconstrucción de Obras Urbanas': ['REDUCCION RIESGO DE DESASTRES','REDUCCIÓN RIESGO DE DESASTRES','PLAN COSTANERA BIOBIO','INCENDIO VIÑA DEL MAR 2024','RECONSTRUCCIÓN TERREMOTO 2010','PLAN VALPARAÍSO'],
-    'Rehabilitación de Espacios Públicos': ['ESPACIOS PÚBLICOS','ESPACIOS PUBLICOS','PEQUEÑAS OBRAS BARRIALES','REHABILITACIÓN ESPACIOS PÚBLICOS','BARRIO HISTÓRICO EL ALMENDRAL'],
-    'Infraestructura Sanitaria': ['INFRAESTRUCTURA SANITARIA'],
-    'Planes Urbanos Estratégicos': ['PUE','PLANES URBANOS ESTRATÉGICOS'],
-    "Otro bajo subtítulo 31": ['ESTUDIOS BÁSICOS - ST. 31','ESTUDIOS BASICOS - ST. 31'],
-  };
   const obrasUrbanas = conBip.filter(o => o.programa === 'Obras Urbanas');
   const bodyLinea = document.getElementById('balance-linea-body');
   const footLinea = document.getElementById('balance-linea-foot');
@@ -2109,10 +2166,19 @@ function renderBalance() {
       const iniLinea = deEstaLinea.filter(o => !idsEnEjecucion.has(o.id) && !(o.estado||'').toString().toUpperCase().includes('TERMINAD') && !BIP_DUPLICADOS_CROSS.includes(o.bip));
       const mEjec = sumMonto(ejecLinea), mIni = sumMonto(iniLinea);
       totalEjec += mEjec; totalIni += mIni;
-      return `<tr><td>${cat}</td><td style="font-variant-numeric:tabular-nums">${fmt(mEjec)}</td><td style="font-variant-numeric:tabular-nums">${fmt(mIni)}</td><td style="font-variant-numeric:tabular-nums;font-weight:600">${fmt(mEjec+mIni)}</td></tr>`;
+      const uf = montoAUF(mEjec + mIni);
+      const empleo = empleoEstimado(mEjec + mIni, cat);
+      return `<tr><td>${cat}</td><td style="font-variant-numeric:tabular-nums">${fmt(mEjec)}</td><td style="font-variant-numeric:tabular-nums">${fmt(mIni)}</td><td style="font-variant-numeric:tabular-nums;font-weight:600">${fmt(mEjec+mIni)}</td><td style="font-variant-numeric:tabular-nums">${fmt(uf)}</td><td style="font-variant-numeric:tabular-nums">${fmt(empleo)}</td></tr>`;
     });
     bodyLinea.innerHTML = filas.join('');
-    if (footLinea) footLinea.innerHTML = `<tr style="font-weight:700;border-top:2px solid var(--border)"><td>TOTAL OBRAS URBANAS</td><td style="font-variant-numeric:tabular-nums">${fmt(totalEjec)}</td><td style="font-variant-numeric:tabular-nums">${fmt(totalIni)}</td><td style="font-variant-numeric:tabular-nums">${fmt(totalEjec+totalIni)}</td></tr>`;
+    const totalUF = montoAUF(totalEjec + totalIni);
+    const totalEmpleo = Object.keys(LINEA_MAPEO).reduce((s,cat) => {
+      const clavesUp = LINEA_MAPEO[cat].map(c=>c.toUpperCase());
+      const deEstaLinea = obrasUrbanas.filter(o => clavesUp.includes((o.linea||'').trim().toUpperCase()));
+      const m = sumMonto(deEstaLinea.filter(o => idsEnEjecucion.has(o.id))) + sumMonto(deEstaLinea.filter(o => !idsEnEjecucion.has(o.id) && !(o.estado||'').toString().toUpperCase().includes('TERMINAD') && !BIP_DUPLICADOS_CROSS.includes(o.bip)));
+      return s + empleoEstimado(m, cat);
+    }, 0);
+    if (footLinea) footLinea.innerHTML = `<tr style="font-weight:700;border-top:2px solid var(--border)"><td>TOTAL OBRAS URBANAS</td><td style="font-variant-numeric:tabular-nums">${fmt(totalEjec)}</td><td style="font-variant-numeric:tabular-nums">${fmt(totalIni)}</td><td style="font-variant-numeric:tabular-nums">${fmt(totalEjec+totalIni)}</td><td style="font-variant-numeric:tabular-nums">${fmt(totalUF)}</td><td style="font-variant-numeric:tabular-nums">${fmt(totalEmpleo)}</td></tr>`;
   }
   const bodyPI = document.getElementById('balance-porIniciar-body');
   const countPI = document.getElementById('balance-porIniciar-count');
@@ -2292,30 +2358,62 @@ function generarReporte(tipo, valor) {
   const montoEjec = enEjecucion.reduce((s,o)=>s+(typeof o.monto==='number'?o.monto:0),0);
   const montoIni = porIniciar.reduce((s,o)=>s+(typeof o.monto==='number'?o.monto:0),0);
   const fmt = (n) => n.toLocaleString('es-CL',{maximumFractionDigits:0});
+  // Mismo criterio de conteo y de empleo que la pestaña Cartera 2026, para que el
+  // informe impreso y la pantalla nunca digan cifras distintas.
+  const obrasEjec = contarObras(enEjecucion);
+  const obrasIni = contarObras(porIniciar);
+  const sumEmpleoPDF = (arr) => arr.reduce((s,o)=> s + empleoEstimado(o.monto, categoriaLinea(o.linea)), 0);
+  const empleoTotal = sumEmpleoPDF(enEjecucion) + sumEmpleoPDF(porIniciar);
 
   const destacadas = [...enEjecucion].sort((a,b)=>(b.monto||0)-(a.monto||0)).slice(0,8);
   const destacadasPorIniciar = [...porIniciar].sort((a,b)=>(b.monto||0)-(a.monto||0)).slice(0,8);
 
   // Desglose secundario: por programa (si es nacional/región), por región (si es programa), por línea (si es especial)
   let desgloseTitulo, desgloseFilas;
+  // Agrupa y cuenta con contarObras, no con la cantidad de registros: en Obras Urbanas
+  // varias líneas de contrato comparten un mismo BIP y son una sola obra.
+  const agrupar = (campo) => {
+    const grupos = {};
+    enEjecucion.forEach(o => { const k = o[campo]||'Sin dato'; (grupos[k] = grupos[k] || []).push(o); });
+    return Object.entries(grupos).map(([k, arr]) => [k, contarObras(arr)]).sort((a,b)=>b[1]-a[1]);
+  };
   if (tipo === 'programa') {
-    const porRegion = {};
-    enEjecucion.forEach(o => { const r = o.region||'Sin dato'; porRegion[r] = (porRegion[r]||0)+1; });
     desgloseTitulo = 'Obras en ejecución por región';
-    desgloseFilas = Object.entries(porRegion).sort((a,b)=>b[1]-a[1]);
+    desgloseFilas = agrupar('region');
   } else if (tipo === 'especial') {
-    const porLinea = {};
-    enEjecucion.forEach(o => { const l = o.linea||'Sin dato'; porLinea[l] = (porLinea[l]||0)+1; });
     desgloseTitulo = 'Obras en ejecución por línea de reconstrucción';
-    desgloseFilas = Object.entries(porLinea).sort((a,b)=>b[1]-a[1]);
+    desgloseFilas = agrupar('linea');
   } else {
-    const porPrograma = {};
-    enEjecucion.forEach(o => { const p = o.programa||'Sin dato'; porPrograma[p] = (porPrograma[p]||0)+1; });
     desgloseTitulo = 'Obras en ejecución por programa';
-    desgloseFilas = Object.entries(porPrograma).sort((a,b)=>b[1]-a[1]);
+    desgloseFilas = agrupar('programa');
   }
 
   const fecha = new Date().toLocaleDateString('es-CL',{day:'numeric',month:'long',year:'numeric'});
+  // Desglose por línea de inversión con empleo estimado, replicando la tabla de la Minuta.
+  // Solo aplica a Obras Urbanas: los demás programas no tienen línea de inversión.
+  let seccionLinea = '';
+  const ouEjec = enEjecucion.filter(o => o.programa === 'Obras Urbanas');
+  const ouIni = porIniciar.filter(o => o.programa === 'Obras Urbanas');
+  if (ouEjec.length || ouIni.length) {
+    let tE = 0, tI = 0, tEmp = 0;
+    const filasLinea = Object.keys(LINEA_MAPEO).map(cat => {
+      const mE = ouEjec.filter(o => categoriaLinea(o.linea) === cat).reduce((s,o)=>s+(typeof o.monto==='number'?o.monto:0),0);
+      const mI = ouIni.filter(o => categoriaLinea(o.linea) === cat).reduce((s,o)=>s+(typeof o.monto==='number'?o.monto:0),0);
+      if (!mE && !mI) return '';
+      const emp = empleoEstimado(mE + mI, cat);
+      tE += mE; tI += mI; tEmp += emp;
+      return `<tr><td>${cat}</td><td>${fmt(mE)}</td><td>${fmt(mI)}</td><td>${fmt(mE+mI)}</td><td>${fmt(montoAUF(mE+mI))}</td><td>${fmt(emp)}</td></tr>`;
+    }).filter(Boolean).join('');
+    if (filasLinea) {
+      seccionLinea = `
+    <div class="section-title">Obras Urbanas — inversión y empleo por línea</div>
+    <table>
+      <tr><th>Línea de inversión</th><th>En ejec. (M$)</th><th>Por iniciar (M$)</th><th>Total (M$)</th><th>Total (UF)</th><th>Empleo est.</th></tr>
+      ${filasLinea}
+      <tr style="font-weight:700"><td>TOTAL</td><td>${fmt(tE)}</td><td>${fmt(tI)}</td><td>${fmt(tE+tI)}</td><td>${fmt(montoAUF(tE+tI))}</td><td>${fmt(tEmp)}</td></tr>
+    </table>`;
+    }
+  }
   let seccionConservacion = '';
   if (tipo === 'programa' && valor === 'Parques Urbanos') {
     const lista = PARQUES_CONSERVACION;
@@ -2327,7 +2425,7 @@ function generarReporte(tipo, valor) {
       ${lista.map(p=>`<tr><td>${p.region||'—'}</td><td>${p.comuna||'—'}</td><td>${p.nombre||'—'}</td><td>${p.sup_m2!=null?p.sup_m2.toLocaleString('es-CL'):'—'}</td><td>${p.estado||'—'}</td><td>${p.pob_benef!=null?p.pob_benef.toLocaleString('es-CL'):'—'}</td></tr>`).join('') || '<tr><td colspan="6" style="text-align:center;color:#999">Sin datos para este alcance</td></tr>'}
     </table>`;
   }
-  const narrativa = `La cartera ${tipo==='nacional'?'nacional':(tipo==='region'?'de la región de '+valor:'del programa '+valor)} de obras urbanas con código BIP contempla <b>${enEjecucion.length} proyectos en ejecución</b>, por un monto de <b>M$ ${fmt(montoEjec)}</b>, además de <b>${porIniciar.length} proyectos por iniciar</b> durante 2026, por M$ ${fmt(montoIni)}. ${destacadas[0] ? `La obra de mayor inversión en ejecución es <b>${destacadas[0].nombre}</b> (${destacadas[0].comuna||'—'}), por M$ ${fmt(destacadas[0].monto||0)}.` : ''}`;
+  const narrativa = `La cartera ${tipo==='nacional'?'nacional':(tipo==='region'?'de la región de '+valor:'del programa '+valor)} de obras urbanas con código BIP contempla <b>${obrasEjec} obras en ejecución</b>, por un monto de <b>M$ ${fmt(montoEjec)}</b>, además de <b>${obrasIni} obras por iniciar</b> durante 2026, por M$ ${fmt(montoIni)}. En conjunto, esta inversión permitiría generar del orden de <b>${fmt(empleoTotal)} empleos</b> directos e indirectos durante el año. ${destacadas[0] ? `La obra de mayor inversión en ejecución es <b>${destacadas[0].nombre}</b> (${destacadas[0].comuna||'—'}), por M$ ${fmt(destacadas[0].monto||0)}.` : ''}`;
 
   const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">
   <style>
@@ -2358,10 +2456,12 @@ function generarReporte(tipo, valor) {
     <div class="narrativa">${narrativa}</div>
     <div class="kpis">
       <div class="kpi"><div class="l">Monto en ejecución 2026</div><div class="v">M$ ${fmt(montoEjec)}</div></div>
-      <div class="kpi"><div class="l">Obras en ejecución</div><div class="v">${enEjecucion.length}</div></div>
+      <div class="kpi"><div class="l">Obras en ejecución</div><div class="v">${obrasEjec}</div></div>
       <div class="kpi"><div class="l">Monto por iniciar 2026</div><div class="v">M$ ${fmt(montoIni)}</div></div>
-      <div class="kpi"><div class="l">Obras por iniciar</div><div class="v">${porIniciar.length}</div></div>
+      <div class="kpi"><div class="l">Obras por iniciar</div><div class="v">${obrasIni}</div></div>
+      <div class="kpi"><div class="l">Empleo estimado</div><div class="v">${fmt(empleoTotal)}</div></div>
     </div>
+    ${seccionLinea}
     <div class="section-title">Obras destacadas (mayor inversión, en ejecución)</div>
     <table>
       <tr><th>Proyecto</th><th>Comuna</th><th>Monto (M$)</th><th>Avance</th></tr>
@@ -2378,7 +2478,7 @@ function generarReporte(tipo, valor) {
       ${desgloseFilasRender(desgloseFilas)}
     </table>
     ${seccionConservacion}
-    <div class="footer">El monto de inversión considera solo proyectos con código BIP efectivamente en ejecución (excluye obras terminadas y la cartera "por iniciar"), siguiendo el mismo criterio que la Minuta de Inversión en Obras Urbanas V6. Documento generado automáticamente desde el Gestor de Hitos DDU — dashboard en marcha blanca, cifras sujetas a revisión.</div>
+    <div class="footer">Considera solo obras con código BIP. Los montos corresponden a la inversión proyectada para 2026, no al monto total de los contratos. En Obras Urbanas las obras se cuentan por código BIP único, porque un mismo BIP agrupa varias líneas de contrato; en Quiero Mi Barrio y Pequeñas Localidades se cuentan obras. El empleo estimado —directo e indirecto— aplica la metodología del Centro de Estudios de Ciudad y Territorio sobre la UF al 31 de diciembre de 2025 ($39.727,96), con coeficiente 0,001625 para parques y rehabilitación de espacios públicos y 0,0015 para el resto. Cifras cuadradas contra la Minuta de Empleo DDU 2026 del 20 de julio. Documento generado automáticamente desde el Gestor de Hitos DDU — dashboard en marcha blanca, cifras sujetas a revisión.</div>
   </body></html>`;
 
   const win = window.open('', '_blank');
