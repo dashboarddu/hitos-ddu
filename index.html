@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Gestor de Hitos DDU 2026</title>
+<title>Gestor de Hitos DDU 2026 · versión de prueba</title>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root {
@@ -571,6 +571,7 @@ header { gap: 8px; }
 </style>
 </head>
 <body>
+<div style="position:fixed;bottom:0;left:0;right:0;z-index:9999;background:#7a4b00;color:#fff;font:500 12px/1.4 Outfit,sans-serif;text-align:center;padding:5px 10px">Versión de prueba con la base nueva. Los cambios que hagas aquí no llegan al gestor publicado.</div>
 
 <div id="login-screen">
   <div class="login-box">
@@ -1647,7 +1648,7 @@ header { gap: 8px; }
 </div>
 
 <script>
-const WORKER = 'https://hitos-ddu-auth.carlosgonzalezisla.workers.dev';
+const WORKER = 'https://hitos-ddu-api.carlosgonzalezisla.workers.dev'; // versión de prueba: base nueva en Cloudflare
 const BASE_ID = 'appR8Mu9RCtQpIrG7';
 const TABLE_HITOS = 'tblOZl2hmUBMHnnaL';
 const TABLE_ACCIONES = 'tblUisrBr2DNuqYsL';
@@ -1830,7 +1831,7 @@ async function doLogin() {
     err.textContent = 'Solo se permite acceso con correo @minvu.cl';
     err.style.display = 'block'; return;
   }
-  btn.textContent = 'Generando código...'; btn.disabled = true;
+  btn.textContent = 'Un momento...'; btn.disabled = true;
   err.style.display = 'none';
   try {
     const res = await fetch(`${WORKER}/auth/request`, {
@@ -1840,28 +1841,25 @@ async function doLogin() {
     const data = await res.json();
     if (data.ok) {
       _otpEmail = email;
-      // Ocultar paso 1
+      const esPrueba = data.modo === 'prueba';
       document.getElementById('login-btn').style.display = 'none';
       document.getElementById('email-input').style.display = 'none';
       document.querySelector('.login-label').style.display = 'none';
-      // Mostrar paso 2: código en pantalla
       const box = document.querySelector('.login-box');
       const step2 = document.createElement('div');
       step2.id = 'otp-step';
       step2.innerHTML = `
-        <div style="text-align:center;margin-bottom:20px">
-          <div style="font-size:11px;color:var(--accent);font-weight:600;letter-spacing:0.1em;text-transform:uppercase;margin-bottom:8px">Tu código de acceso</div>
-          <div style="font-size:48px;font-weight:700;letter-spacing:0.15em;color:var(--text);font-family: 'Outfit', sans-serif; font-variant-numeric: tabular-nums;background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:16px 24px;display:inline-block">${data.otp}</div>
-          <div style="font-size:11px;color:var(--text-dim);margin-top:10px">Válido por 15 minutos · Ingresa el código abajo</div>
-        </div>
-        <label class="login-label">Ingresa el código</label>
-        <input class="login-input" id="otp-input" type="text" inputmode="numeric" maxlength="6" placeholder="000000" style="text-align:center;font-size:22px;letter-spacing:0.2em;font-family: 'Outfit', sans-serif; font-variant-numeric: tabular-nums">
-        <button class="login-btn" id="otp-btn" onclick="verifyOTP()" style="margin-top:12px">Verificar código</button>
+        <div style="font-size:13px;color:var(--text-dim);margin-bottom:14px;text-align:center">${esPrueba ? 'Ingresa tu clave de prueba.' : 'Te enviamos un código de 6 dígitos a tu correo. Vale por 15 minutos.'}</div>
+        <label class="login-label">${esPrueba ? 'Clave de prueba' : 'Código'}</label>
+        <input class="login-input" id="otp-input" ${esPrueba ? 'type="password" autocomplete="current-password"' : 'type="text" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code" style="text-align:center;font-size:22px;letter-spacing:0.2em"'}>
+        <button class="login-btn" id="otp-btn" onclick="verifyOTP()" style="margin-top:12px">Entrar</button>
         <div class="login-error" id="otp-error"></div>
         <button onclick="location.reload()" style="margin-top:12px;width:100%;background:transparent;border:none;font-size:12px;cursor:pointer;color:var(--text-dim)">← Volver</button>
       `;
+      step2.dataset.prueba = esPrueba ? '1' : '';
       box.appendChild(step2);
       setTimeout(() => document.getElementById('otp-input')?.focus(), 100);
+      document.getElementById('otp-input')?.addEventListener('keydown', e => { if (e.key === 'Enter') verifyOTP(); });
     } else {
       err.textContent = data.message || 'Error al generar el código.';
       err.style.display = 'block'; btn.textContent = 'Ingresar'; btn.disabled = false;
@@ -1876,7 +1874,8 @@ async function verifyOTP() {
   const otp = (document.getElementById('otp-input')?.value || '').trim();
   const errEl = document.getElementById('otp-error');
   const btn = document.getElementById('otp-btn');
-  if (otp.length !== 6) { errEl.textContent = 'El código debe tener 6 dígitos.'; errEl.style.display = 'block'; return; }
+  const esPrueba = document.getElementById('otp-step')?.dataset.prueba === '1';
+  if (!otp || (!esPrueba && otp.length !== 6)) { errEl.textContent = esPrueba ? 'Ingresa tu clave.' : 'El código debe tener 6 dígitos.'; errEl.style.display = 'block'; return; }
   btn.textContent = 'Verificando...'; btn.disabled = true;
   errEl.style.display = 'none';
   try {
@@ -1886,7 +1885,7 @@ async function verifyOTP() {
     });
     const data = await res.json();
     if (data.ok) {
-      localStorage.setItem('ddu-session', data.token);
+      localStorage.setItem('ddu-session-prueba', data.token);
       document.getElementById('login-screen').style.display = 'none';
       const app = document.getElementById('app');
       app.style.display = 'flex'; app.style.flexDirection = 'column';
@@ -1895,23 +1894,23 @@ async function verifyOTP() {
       loadData();
     } else {
       errEl.textContent = data.message || 'Código incorrecto.';
-      errEl.style.display = 'block'; btn.textContent = 'Verificar código'; btn.disabled = false;
+      errEl.style.display = 'block'; btn.textContent = 'Entrar'; btn.disabled = false;
     }
   } catch (e) {
     errEl.textContent = 'Error de conexión.';
-    errEl.style.display = 'block'; btn.textContent = 'Verificar código'; btn.disabled = false;
+    errEl.style.display = 'block'; btn.textContent = 'Entrar'; btn.disabled = false;
   }
 }
 
 document.getElementById('email-input').addEventListener('keydown', e => { if(e.key==='Enter') doLogin(); });
 
 function getSessionToken() {
-  const stored = localStorage.getItem('ddu-session');
+  const stored = localStorage.getItem('ddu-session-prueba');
   if (stored) return stored;
   const hash = window.location.hash;
   if (hash.startsWith('#session=')) {
     const token = hash.slice(9);
-    localStorage.setItem('ddu-session', token);
+    localStorage.setItem('ddu-session-prueba', token);
     history.replaceState(null, '', window.location.pathname);
     return token;
   }
@@ -1926,7 +1925,7 @@ async function airtableFetch(path, options={}) {
     headers: { 'Authorization': `Bearer ${sessionToken}`, 'Content-Type': 'application/json' },
     body: options.body || undefined,
   });
-  if (res.status === 401) { localStorage.removeItem('ddu-session'); cerrarSesion(); throw new Error('Sesión expirada. Por favor ingresa nuevamente.'); }
+  if (res.status === 401) { localStorage.removeItem('ddu-session-prueba'); cerrarSesion(); throw new Error('Sesión expirada. Por favor ingresa nuevamente.'); }
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
   return res.json();
 }
@@ -3703,7 +3702,7 @@ function goHome() {
   switchTab('home');
 }
 function cerrarSesion() {
-  localStorage.removeItem('ddu-session');
+  localStorage.removeItem('ddu-session-prueba');
   window.location.reload();
 }
 
@@ -4142,8 +4141,8 @@ function initListaScroll() {
     try {
       const payload = token.split('.')[0];
       const decoded = JSON.parse(atob(payload.replace(/-/g,'+').replace(/_/g,'/')));
-      document.getElementById('user-badge').textContent = (decoded.email||'').split('@')[0];
-      window.currentUser = decoded.email || '';
+      document.getElementById('user-badge').textContent = (decoded.e||decoded.email||'').split('@')[0];
+      window.currentUser = decoded.e || decoded.email || '';
     } catch(e) { document.getElementById('user-badge').textContent = '—'; }
     loadData();
   }
